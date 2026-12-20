@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Activity widget</title>
+<meta name="claude:search" content="A home-screen style fitness widget in frosted, glossy glass that shows live heart rate, steps and distance from a Bluetooth smartwatch. Pick a sport such as running, football, cricket, badminton, padel or tennis, start it, and a small animated figure plays it while a timer and heart-rate stats run. Looks like iOS widgets over a colourful wallpaper, with an ad slot.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#fff;--soft:rgba(255,255,255,.72);--hr:#ff375f;--step:#64d2ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.45 Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;overflow-x:clip;
+  background:
+    radial-gradient(38vmax 38vmax at 12% 18%,#ff5f6d 0,transparent 60%),
+    radial-gradient(42vmax 42vmax at 88% 12%,#7b5cff 0,transparent 62%),
+    radial-gradient(40vmax 40vmax at 78% 88%,#00c6ff 0,transparent 60%),
+    radial-gradient(34vmax 34vmax at 18% 92%,#ffb347 0,transparent 60%),
+    #120d26;
+  background-size:140% 140%;animation:drift 24s ease-in-out infinite alternate}
+@keyframes drift{to{background-position:100% 60%}}
+main{max-width:880px;margin:0 auto;padding:28px 16px 48px}
+header{text-align:center;margin:8px 0 26px;text-shadow:0 2px 18px rgba(0,0,0,.25)}
+header p{margin:0;font-weight:600;color:var(--soft)}
+h1{margin:0;font-size:clamp(52px,12vw,84px);line-height:1.05;font-weight:700;letter-spacing:-.02em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px;align-items:start}
+
+/* glass: blur + saturate everywhere, plus SVG displacement refraction where the browser supports it */
+.glass{position:relative;border-radius:30px;padding:18px;overflow:hidden;isolation:isolate;
+  background:linear-gradient(140deg,rgba(255,255,255,.30),rgba(255,255,255,.07) 45%,rgba(255,255,255,.12));
+  border:1px solid rgba(255,255,255,.38);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.75),inset 0 -1px 1px rgba(255,255,255,.15),inset 0 0 24px rgba(255,255,255,.08),0 24px 48px rgba(8,4,30,.35);
+  -webkit-backdrop-filter:blur(22px) saturate(190%);
+  backdrop-filter:blur(22px) saturate(190%);
+  backdrop-filter:url(#refract) blur(22px) saturate(190%)}
+.glass::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(260px 200px at var(--mx,20%) var(--my,0%),rgba(255,255,255,.38),transparent 70%)}
+.glass::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(170deg,rgba(255,255,255,.18),transparent 38%)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lbl{display:flex;align-items:center;gap:6px;font-weight:700;font-size:15px}
+.pill{font-size:13px;font-weight:600;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.18);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+small{font-size:13px;color:var(--soft);font-weight:600}
+b{font-weight:800}
+button{font:inherit;font-weight:700;min-height:44px;border-radius:99px;border:1px solid rgba(255,255,255,.5);cursor:pointer;color:#111;background:rgba(255,255,255,.88);padding:0 20px;width:100%;margin-top:14px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button:active{transform:scale(.98)}
+.note{margin:10px 0 0;font-size:13px;color:var(--soft)}
+.note:empty{display:none}
+
+/* health */
+.hr{display:flex;align-items:baseline;gap:6px;margin-top:6px}
+#bpm{font-size:64px;line-height:1;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.heart{width:18px;height:18px;fill:var(--hr)}
+.live .heart{animation:beat var(--beat,1s) ease-in-out infinite}
+@keyframes beat{15%{transform:scale(1.3)}30%{transform:scale(1)}}
+.spark{display:block;width:100%;height:46px;margin:6px 0 10px}
+.spark polyline{fill:none;stroke:var(--hr);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 6px rgba(255,55,95,.7))}
+.stats{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center}
+.ring{display:flex;align-items:center;gap:12px}
+.ring svg{width:64px;height:64px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:4;stroke-linecap:round}
+.ring .track{stroke:rgba(255,255,255,.18)}
+#ring{stroke:var(--step);transition:stroke-dashoffset .6s}
+.stats b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+
+/* activity */
+.scene{display:block;width:100%;height:auto;max-height:200px;margin:4px 0}
+/* each sport's drawing and keyframes live in SCENES below; they only move once the activity is started */
+#scene:not(.on) *{animation-play-state:paused!important}
+
+.row{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--soft)}
+.row b{color:#fff;font-variant-numeric:tabular-nums}
+.chips{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin:14px -18px 0;padding:2px 18px 4px;scrollbar-width:none}
+.chips button{flex:none;width:auto;margin:0;min-height:44px;padding:0 14px;scroll-snap-align:start;background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.28);box-shadow:none;font-weight:600}
+.chips button[aria-pressed=true]{background:#fff;color:#111}
+.chips button:disabled{opacity:.45;cursor:default}
+#go.stop{background:var(--hr);color:#fff;border-color:transparent}
+#log{list-style:none;margin:12px 0 0;padding:0;font-size:14px}
+#log li{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(255,255,255,.16)}
+#log li span:last-child{color:var(--soft);text-align:end}
+
+/* ad */
+.ad{grid-column:1/-1;display:flex;flex-direction:column;gap:8px}
+#ad-slot{min-height:110px;border-radius:20px;border:1.5px dashed rgba(255,255,255,.4);display:grid;place-items:center;text-align:center;color:var(--soft);font-weight:600;padding:12px}
+.demo{display:block;margin:10px auto 0;background:none;border:0;box-shadow:none;color:var(--soft);text-decoration:underline;width:auto;font-weight:600}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="refract" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.004 0.007" numOctaves="1" seed="7" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="16" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<main>
+  <header>
+    <p id="date">Today</p>
+    <h1 id="clock">--:--</h1>
+  </header>
+
+  <section class="grid">
+    <article class="glass" id="health">
+      <div class="top">
+        <span class="lbl"><svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3.2 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.7 0 6 3.7 4.5 7.2C19.5 16.4 12 21 12 21z"/></svg>Heart rate</span>
+        <span class="pill" id="src">Not connected</span>
+      </div>
+      <div class="hr" aria-live="polite"><span id="bpm">--</span><small>BPM</small></div>
+      <svg class="spark" viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true"><polyline id="line" points=""/></svg>
+      <div class="stats">
+        <div class="ring">
+          <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5"/><circle id="ring" cx="18" cy="18" r="15.5" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>
+          <div><b id="steps">0</b><small>of 10,000 steps</small></div>
+        </div>
+        <div><b id="dist">0.00</b><small>km today</small></div>
+      </div>
+      <button id="connect" type="button">Connect watch</button>
+      <p class="note" id="status" role="status"></p>
+    </article>
+
+    <article class="glass" id="activity">
+      <div class="top">
+        <span class="lbl" id="aname">Running</span>
+        <span class="pill" id="timer">00:00</span>
+      </div>
+      <svg id="scene" class="scene" viewBox="0 0 200 120" role="img" aria-label="Animated figure for the chosen activity"></svg>
+      <div class="row">
+        <span>Avg <b id="avg">--</b></span>
+        <span>Max <b id="max">--</b></span>
+        <span>Steps <b id="ssteps">0</b></span>
+      </div>
+      <div class="chips" id="chips" role="group" aria-label="Choose an activity"></div>
+      <button id="go" type="button">Start</button>
+      <ul id="log" aria-label="Today's activities"></ul>
+    </article>
+
+    <aside class="glass ad" aria-label="Advertisement">
+      <div class="top"><small>Sponsored</small></div>
+      <!-- Ad slot: paste your ad network's tag (e.g. an AdSense <ins> block) inside #ad-slot. -->
+      <div id="ad-slot">Ad space</div>
+    </aside>
+  </section>
+  <button class="demo" id="demo" type="button">Preview with demo data</button>
+</main>
+
+<style id="scene-css"></style>
+<!--SCENES-->
+<script>
+{
+const $ = id => document.getElementById(id);
+// shortcut: fixed 0.75 m stride for phone-counted steps (about ±15% on distance); upgrade by asking height (stride ≈ 0.415 × height)
+const STRIDE = 0.75, GOAL = 10000;
+const ACTS = [
+  {id:'run', n:'Running'}, {id:'walk', n:'Walking'}, {id:'hike', n:'Hiking'}, {id:'cycle', n:'Cycling'},
+  {id:'football', n:'Football'}, {id:'cricket', n:'Cricket'}, {id:'basketball', n:'Basketball'}, {id:'volleyball', n:'Volleyball'},
+  {id:'tennis', n:'Tennis'}, {id:'padel', n:'Padel'}, {id:'badminton', n:'Badminton'}, {id:'squash', n:'Squash'},
+  {id:'swim', n:'Swimming'}, {id:'gym', n:'Gym'}, {id:'boxing', n:'Boxing'}, {id:'yoga', n:'Yoga'},
+];
+const SC = window.SCENES || {};
+$('scene-css').textContent = Object.values(SC).map(s => s.css).join('\n');
+
+// ---------- storage (survives reloads; may be unavailable) ----------
+const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+const today = () => new Date().toLocaleDateString('en-CA');
+
+let day = get('aw-day', null);
+if (!day || day.d !== today()) day = {d: today(), steps: 0, m: 0};
+let log = get('aw-log', []);
+let ses = get('aw-ses', null);        // the activity in progress, so a reload doesn't lose it
+let act = ACTS.find(a => a.id === (ses?.id || get('aw-act', 'run'))) || ACTS[0];
+let bpm = 0, hrs = [], dev = null, demoT = 0, wake = null;
+
+// ---------- parsers (Bluetooth GATT standard formats) ----------
+function parseHR(v) { return v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1) }
+function parseRSC(v) {
+  const f = v.getUint8(0), o = f & 1 ? 6 : 4;
+  return {speed: v.getUint16(1, true) / 256, cad: v.getUint8(3), dist: f & 2 ? v.getUint32(o, true) / 10 : null};
+}
+// step detector on accelerometer magnitude: smoothed, threshold with hysteresis, min 300 ms between steps
+function stepper() {
+  let s = 9.81, up = false, last = -1e9;
+  return (mag, t) => {
+    s = s * .8 + mag * .2;
+    const v = s - 9.81;
+    if (!up && v > 1.2 && t - last > 300) { up = true; last = t; return true }
+    if (up && v < .2) up = false;
+    return false;
+  };
+}
+
+// ---------- data in ----------
+function onHR(n) {
+  if (!n) return;
+  bpm = n; hrs.push(n); if (hrs.length > 60) hrs.shift();
+  if (ses) { ses.sum += n; ses.k++; ses.max = Math.max(ses.max, n); put('aw-ses', ses) }
+  draw();
+}
+function addSteps(n) {
+  if (day.d !== today()) day = {d: today(), steps: 0, m: 0};
+  day.steps += n; if (ses) { ses.steps += n; put('aw-ses', ses) }
+  put('aw-day', day); draw();
+}
+function addMeters(m) { day.m += m; put('aw-day', day); draw() }
+
+let rscT = 0, rscAcc = 0, rscTotal = null;
+function onRSC(e) {
+  const r = parseRSC(e.target.value), now = performance.now();
+  const dt = rscT ? Math.min((now - rscT) / 1000, 5) : 0; rscT = now;
+  rscAcc += r.cad * dt / 60;
+  const whole = Math.floor(rscAcc); if (whole) { rscAcc -= whole; addSteps(whole) }
+  if (r.dist != null) { if (rscTotal != null && r.dist >= rscTotal) addMeters(r.dist - rscTotal); rscTotal = r.dist }
+  else addMeters(r.speed * dt);
+}
+const onHRev = e => onHR(parseHR(e.target.value));
+
+let phoneOn = false;
+async function phoneSteps() {
+  if (phoneOn || !('DeviceMotionEvent' in window)) return;
+  try { if (DeviceMotionEvent.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') return } catch { return }
+  phoneOn = true;
+  const step = stepper();
+  addEventListener('devicemotion', e => {
+    const a = e.accelerationIncludingGravity;
+    if (a && a.x != null && step(Math.hypot(a.x, a.y, a.z), e.timeStamp)) { addSteps(1); addMeters(STRIDE) }
+  });
+}
+
+// ---------- Bluetooth ----------
+const note = t => { $('status').textContent = t };
+async function connect() {
+  if (!navigator.bluetooth) return note('Bluetooth isn’t available here (the Claude app and its previews block it). Copy this page’s web link, open the Chrome app on your phone, paste it in the address bar, and tap Connect watch there.');
+  stopDemo();
+  try {
+    dev = await navigator.bluetooth.requestDevice({
+      filters: [{services: ['heart_rate']}, {namePrefix: 'Amazfit'}],
+      optionalServices: ['heart_rate', 'running_speed_and_cadence'],
+    });
+    dev.addEventListener('gattserverdisconnected', lost);
+    await link();
+  } catch (e) {
+    if (e.name === 'NotFoundError') return note('');  // chooser closed
+    note(e.message === 'nohr'
+      ? 'Your watch isn’t sharing heart rate yet. On the Bip Max, switch on heart-rate sharing (Zepp app → your watch → heart rate or workout settings; it may be called “Heart rate push” or “broadcast”), then connect again.'
+      : e.name === 'SecurityError' ? 'Bluetooth is blocked here. Open this file directly in Chrome, or from an https link.'
+      : 'Couldn’t connect: ' + e.message);
+  }
+}
+async function link() {
+  note('Connecting…');
+  const g = await dev.gatt.connect();
+  let hrSvc;
+  try { hrSvc = await g.getPrimaryService('heart_rate') } catch { g.disconnect(); throw new Error('nohr') }
+  const c = await hrSvc.getCharacteristic('heart_rate_measurement');
+  c.addEventListener('characteristicvaluechanged', onHRev);
+  await c.startNotifications();
+  let watchSteps = false;
+  try {
+    const r = await (await g.getPrimaryService('running_speed_and_cadence')).getCharacteristic('rsc_measurement');
+    r.addEventListener('characteristicvaluechanged', onRSC);
+    await r.startNotifications(); watchSteps = true;
+  } catch {}
+  if (!watchSteps) phoneSteps();
+  $('src').textContent = dev.name || 'Watch';
+  $('health').classList.add('live');
+  $('connect').textContent = 'Reconnect';
+  note(watchSteps ? 'Live from your watch: heart rate, steps and distance.'
+    : 'Live heart rate from your watch. It doesn’t share steps over Bluetooth, so steps and distance come from this phone’s motion sensor: keep it on you.');
+}
+async function lost() {
+  bpm = 0; rscT = 0; rscTotal = null; $('health').classList.remove('live'); draw();
+  for (const wait of [1, 3, 8]) {
+    note('Watch disconnected. Reconnecting…');
+    await new Promise(r => setTimeout(r, wait * 1000));
+    try { await link(); return } catch {}
+  }
+  $('src').textContent = 'Not connected';
+  note('Lost the watch. Bring it close and tap Reconnect.');
+}
+
+// ---------- demo (preview only, clearly labelled) ----------
+function startDemo() {
+  if (demoT) return stopDemo();
+  $('src').textContent = 'Demo data'; $('health').classList.add('live'); $('demo').textContent = 'Stop demo';
+  let h = 92;
+  demoT = setInterval(() => { h = Math.max(70, Math.min(168, h + (Math.random() - .45) * 8)); onHR(Math.round(h)); addSteps(2); addMeters(1.5) }, 1000);
+}
+function stopDemo() {
+  if (!demoT) return;
+  clearInterval(demoT); demoT = 0; bpm = 0;
+  $('src').textContent = 'Not connected'; $('health').classList.remove('live'); $('demo').textContent = 'Preview with demo data'; draw();
+}
+
+// ---------- activity sessions ----------
+async function toggle() {
+  if (!ses) {
+    ses = {id: act.id, t0: Date.now(), sum: 0, k: 0, max: 0, steps: 0};
+    put('aw-ses', ses);
+    phoneSteps();
+    try { wake = await navigator.wakeLock?.request('screen') } catch {}
+  } else {
+    log.unshift({id: ses.id, d: today(), min: Math.round((Date.now() - ses.t0) / 60000), avg: ses.k ? Math.round(ses.sum / ses.k) : 0, max: ses.max, steps: ses.steps});
+    log = log.slice(0, 50); put('aw-log', log);
+    ses = null; put('aw-ses', null);
+    wake?.release?.(); wake = null;
+  }
+  scene(); draw();
+}
+function pick(id) { if (ses) return; act = ACTS.find(a => a.id === id); put('aw-act', id); scene() }
+
+// ---------- rendering ----------
+const mmss = ms => { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60, p = n => String(n).padStart(2, '0'); return (h ? h + ':' : '') + p(m) + ':' + p(x) };
+function scene() {
+  const sc = $('scene');
+  if (sc.dataset.id !== act.id) { sc.innerHTML = SC[act.id]?.svg || ''; sc.dataset.id = act.id }
+  sc.classList.toggle('on', !!ses);
+  $('aname').textContent = act.n;
+  $('go').textContent = (ses ? 'Stop ' : 'Start ') + act.n.toLowerCase();
+  $('go').classList.toggle('stop', !!ses);
+  $('chips').innerHTML = ACTS.map(a => `<button type="button" data-id="${a.id}" aria-pressed="${a.id === act.id}" ${ses && a.id !== act.id ? 'disabled' : ''}>${a.n}</button>`).join('');
+  const mine = log.filter(l => l.d === today());
+  $('log').innerHTML = mine.map(l => `<li><span>${ACTS.find(a => a.id === l.id)?.n || ''}</span><span>${+l.min} min · ${l.avg ? 'avg ' + +l.avg + ' bpm · ' : ''}${(+l.steps).toLocaleString()} steps</span></li>`).join('');
+}
+function draw() {
+  $('bpm').textContent = bpm || '--';
+  $('health').style.setProperty('--beat', bpm ? (60 / bpm) + 's' : '1s');
+  const lo = Math.min(...hrs) - 3, hi = Math.max(...hrs) + 3;
+  $('line').setAttribute('points', hrs.map((v, i) => `${(i / 59 * 120).toFixed(1)},${(28 - (v - lo) / (hi - lo) * 26).toFixed(1)}`).join(' '));
+  $('steps').textContent = day.steps.toLocaleString();
+  $('ring').setAttribute('stroke-dashoffset', 100 - Math.min(100, day.steps / GOAL * 100));
+  $('dist').textContent = (day.m / 1000).toFixed(2);
+  $('avg').textContent = ses?.k ? Math.round(ses.sum / ses.k) : '--';
+  $('max').textContent = ses?.max || '--';
+  $('ssteps').textContent = (ses?.steps || 0).toLocaleString();
+}
+function tick() {
+  const d = new Date();
+  $('clock').textContent = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}).replace(/\s?[AP]M/i, '');
+  $('date').textContent = d.toLocaleDateString([], {weekday: 'long', month: 'long', day: 'numeric'});
+  $('timer').textContent = ses ? mmss(Date.now() - ses.t0) : '00:00';
+}
+
+// ---------- events ----------
+$('connect').addEventListener('click', connect);
+$('go').addEventListener('click', toggle);
+$('demo').addEventListener('click', startDemo);
+$('chips').addEventListener('click', e => { const b = e.target.closest('button[data-id]'); if (b) pick(b.dataset.id) });
+addEventListener('pointermove', e => {
+  for (const g of document.querySelectorAll('.glass')) {
+    const r = g.getBoundingClientRect();
+    g.style.setProperty('--mx', (e.clientX - r.left) + 'px'); g.style.setProperty('--my', (e.clientY - r.top) + 'px');
+  }
+});
+document.addEventListener('visibilitychange', async () => { if (ses && !wake && document.visibilityState === 'visible') try { wake = await navigator.wakeLock?.request('screen') } catch {} });
+
+scene(); draw(); tick(); setInterval(tick, 1000);
+
+// ---------- self-check ----------
+const dv = b => new DataView(new Uint8Array(b).buffer);
+console.assert(parseHR(dv([0, 72])) === 72 && parseHR(dv([1, 44, 1])) === 300, 'parseHR');
+const r = parseRSC(dv([2, 0, 2, 170, 100, 0, 0, 0]));
+console.assert(r.speed === 2 && r.cad === 170 && r.dist === 10, 'parseRSC');
+const st = stepper(); let n = 0;
+for (let i = 0; i < 500; i++) { const t = i * 20; n += st(9.81 + 3 * Math.sin(2 * Math.PI * 2 * t / 1000), t) }
+console.assert(n >= 18 && n <= 21, 'stepper counted ' + n + ' of 20');
+}
+</script>
+</body>
+</html>
